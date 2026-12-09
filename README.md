@@ -7,13 +7,13 @@ A small order-and-invoicing service: web interface, REST API, SQLite database. I
 Requirements: .NET SDK 10 (`dotnet --version` should print 10.x).
 
 ```
-ORDERFLOW_VARIANT=<your number>  dotnet run --project src/OrderFlow.Api
+ORDERFLOW_VARIANT=18  dotnet run --project src/OrderFlow.Api
 ```
 
 On Windows PowerShell:
 
 ```
-$env:ORDERFLOW_VARIANT = "<your number>"; dotnet run --project src/OrderFlow.Api
+$env:ORDERFLOW_VARIANT = "18"; dotnet run --project src/OrderFlow.Api
 ```
 
 Then open http://localhost:5000. The API description is at http://localhost:5000/swagger. The variant number is printed in the page footer.
@@ -24,7 +24,7 @@ With Docker instead of the SDK:
 
 ```
 docker build -t orderflow .
-docker run -p 5000:5000 -e ORDERFLOW_VARIANT=<your number> orderflow
+docker run -p 5000:5000 -e ORDERFLOW_VARIANT=18 orderflow
 ```
 
 ## Test it
