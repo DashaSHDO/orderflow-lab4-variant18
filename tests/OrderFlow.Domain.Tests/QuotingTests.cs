@@ -5,7 +5,7 @@ namespace OrderFlow.Domain.Tests;
 
 public class QuotingTests
 {
-    private readonly QuoteRules _rules = new();
+    private readonly QuoteRules _rules = new() { PromoMinimum = 200m, ParcelSize = 30, FreeShippingThreshold = 2500m };
 
     [Theory]
     [InlineData(1000, 0)] [InlineData(1000.01, .10)] [InlineData(5000, .10)] [InlineData(5000.01, .15)]
@@ -19,12 +19,12 @@ public class QuotingTests
             .Should().Be(expected);
 
     [Theory]
-    [InlineData(19, 1)] [InlineData(20, 1)] [InlineData(21, 2)] [InlineData(40, 2)] [InlineData(41, 3)]
+    [InlineData(29, 1)] [InlineData(30, 1)] [InlineData(31, 2)] [InlineData(60, 2)] [InlineData(61, 3)]
     public void Every_started_parcel_counts(int quantity, int expected)
         => Quoting.Parcels(quantity, _rules).Should().Be(expected);
 
     [Theory]
-    [InlineData(1999.99, 50)] [InlineData(2000, 50)] [InlineData(2000.01, 0)]
+    [InlineData(2499.99, 50)] [InlineData(2500, 50)] [InlineData(2500.01, 0)]
     public void Free_shipping_is_strictly_over_threshold(decimal net, decimal expected)
         => Quoting.ShippingFor(net, 1, _rules).Should().Be(expected);
 
