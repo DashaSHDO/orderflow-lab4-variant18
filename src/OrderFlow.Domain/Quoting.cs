@@ -95,5 +95,5 @@ public static class Quoting
         }
     }
 
-    private static decimal Round(decimal v) => Math.Round(v, 2);
+    public static decimal Round(decimal v) => Math.Round(v, 2);
 }
