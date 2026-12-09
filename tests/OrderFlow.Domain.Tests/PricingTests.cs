@@ -1,77 +1,120 @@
-using FluentAssertions;
+using FluentAssertions.Execution;
 using OrderFlow.Domain;
 
 namespace OrderFlow.Domain.Tests;
 
-/// <summary>Pricing rules exercised with compact, explicit inputs (arrange, act, assert).</summary>
-public class PricingTests
+// The pricing tests as rewritten and reviewed for release 1.3 (the five starter tests of 1.2 are gone).
+// The tests for the undocumented rules R1–R9 are in RulesTests.cs.
+
+public class DiscountTests
 {
-    private readonly PricingRules _rules = new();
-
     [Theory]
-    [InlineData(999.99, false)]
-    [InlineData(1000.00, false)]
-    [InlineData(1000.01, true)]
-    public void Discount_threshold_is_exclusive_by_default(decimal subtotal, bool expected)
+    [InlineData(1000.00, 0.00)]
+    [InlineData(1000.01, 0.10)]
+    [InlineData(1200.00, 0.10)]
+    public void A_regular_customer_gets_10_percent_only_over_1000(decimal subtotal, decimal expectedRate)
     {
-        // Arrange: the default policy has an exclusive 1,000 threshold.
-        // Act
-        var actual = Pricing.OverThreshold(subtotal, _rules);
-        // Assert
-        actual.Should().Be(expected);
+        var rules = new PricingRules();
+
+        decimal rate = Pricing.DiscountRate(subtotal, CustomerTier.Regular, promoApplies: false, rules);
+
+        rate.Should().Be(expectedRate);
     }
 
     [Theory]
-    [InlineData(CustomerTier.Regular, false, 0.10)]
-    [InlineData(CustomerTier.VIP, false, 0.15)]
-    [InlineData(CustomerTier.Regular, true, 0.15)]
-    [InlineData(CustomerTier.VIP, true, 0.20)]
-    public void Discount_rate_combines_tier_and_promo(CustomerTier tier, bool promo, decimal expected)
+    [InlineData(1000.00, 0.00)]
+    [InlineData(1000.01, 0.15)]
+    [InlineData(1200.00, 0.15)]
+    public void A_VIP_customer_gets_15_percent_only_over_1000(decimal subtotal, decimal expectedRate)
     {
-        var actual = Pricing.DiscountRate(1200m, tier, promo, _rules);
-        actual.Should().Be(expected);
-    }
+        var rules = new PricingRules();
 
-    [Theory]
-    [InlineData(0, 0)]
-    [InlineData(100, 50)]
-    [InlineData(2000, 50)]
-    [InlineData(2000.01, 0)]
-    public void Shipping_uses_flat_fee_through_free_shipping_boundary(decimal amount, decimal expected)
-    {
-        var actual = Pricing.ShippingFor(amount, _rules);
-        actual.Should().Be(expected);
+        decimal rate = Pricing.DiscountRate(subtotal, CustomerTier.VIP, promoApplies: false, rules);
+
+        rate.Should().Be(expectedRate);
     }
 
     [Fact]
-    public void Subtotal_sums_each_price_times_quantity()
+    public void The_promo_code_adds_5_percent_to_the_VIP_discount()
     {
-        var lines = new[]
+        var rules = new PricingRules();
+
+        decimal rate = Pricing.DiscountRate(1200m, CustomerTier.VIP, promoApplies: true, rules);
+
+        rate.Should().Be(0.20m, because: "15 % for the tier and 5 % for the code stack");
+    }
+
+    [Fact]
+    public void The_discount_of_a_regular_order_of_1200_is_120()
+    {
+        var lines = Orders.Standard();
+
+        OrderTotals totals = Pricing.Calculate(lines, CustomerTier.Regular, promoApplies: false, new PricingRules());
+
+        totals.Discount.Should().Be(120.00m);
+    }
+}
+
+public class ShippingTests
+{
+    [Theory]
+    [InlineData(100.00, 50)]
+    [InlineData(1500.00, 50)]
+    [InlineData(2000.00, 50)]
+    [InlineData(2000.01, 0)]
+    [InlineData(2500.00, 0)]
+    public void Shipping_costs_50_up_to_2000_and_is_free_above(decimal amount, decimal expectedShipping)
+    {
+        var rules = new PricingRules();
+
+        decimal shipping = Pricing.ShippingFor(amount, rules);
+
+        shipping.Should().Be(expectedShipping);
+    }
+}
+
+public class SubtotalTests
+{
+    [Fact]
+    public void Adding_a_line_raises_the_subtotal_by_the_line_total()
+    {
+        var lines = Orders.Standard();
+        lines.Add(new OrderLine { ProductName = "Paper clip", UnitPrice = 0.10m, Quantity = 1 });
+
+        decimal subtotal = Pricing.Subtotal(lines);
+
+        subtotal.Should().Be(1200.10m);
+    }
+}
+
+public class OrderTotalsTests
+{
+    [Fact]
+    public void Totals_of_a_regular_order_of_1200()
+    {
+        var lines = Orders.Standard();
+
+        OrderTotals totals = Pricing.Calculate(lines, CustomerTier.Regular, promoApplies: false, new PricingRules());
+
+        totals.Should().Be(new OrderTotals(
+            Subtotal: 1200.00m, Discount: 120.00m, Shipping: 50.00m, Net: 1080.00m, Vat: 226.00m, Total: 1356.00m));
+    }
+
+    [Fact]
+    public void Every_line_of_the_totals_of_a_regular_order_of_1200()
+    {
+        var lines = Orders.Standard();
+
+        OrderTotals totals = Pricing.Calculate(lines, CustomerTier.Regular, promoApplies: false, new PricingRules());
+
+        using (new AssertionScope())
         {
-            new OrderLine { ProductName = "Desk", UnitPrice = 499m, Quantity = 2 },
-            new OrderLine { ProductName = "Clip", UnitPrice = .10m, Quantity = 2 }
-        };
-        var actual = Pricing.Subtotal(lines);
-        actual.Should().Be(998.20m);
-    }
-
-    [Theory]
-    [InlineData(1200, 120, 50, 1080, 226, 1356)]
-    [InlineData(1200, 180, 50, 1020, 214, 1284)]
-    public void Calculate_returns_consistent_regular_and_vip_totals(decimal subtotal, decimal discount,
-        decimal shipping, decimal net, decimal vat, decimal total)
-    {
-        var lines = new[] { new OrderLine { ProductName = "Desk", UnitPrice = subtotal, Quantity = 1 } };
-        var tier = discount == 120m ? CustomerTier.Regular : CustomerTier.VIP;
-        var actual = Pricing.Calculate(lines, tier, false, _rules);
-        actual.Should().Be(new OrderTotals(subtotal, discount, shipping, net, vat, total));
-    }
-
-    [Theory]
-    [InlineData(1.005, 1.01)]
-    [InlineData(1.004, 1.00)]
-    public void Round_uses_away_from_zero_for_half_cents(decimal input, decimal expected)
-    {
-        Pricing.Round(input).Should().Be(expected);
+            totals.Subtotal.Should().Be(1200.00m);
+            totals.Discount.Should().Be(120.00m, "10 % of 1,200");
+            totals.Shipping.Should().Be(50.00m, "a net amount of 1,080 is not over 2,000");
+            totals.Net.Should().Be(1080.00m);
+            totals.Vat.Should().Be(226.00m, "20 % of 1,080 + 50");
+            totals.Total.Should().Be(1356.00m);
+        }
     }
 }
